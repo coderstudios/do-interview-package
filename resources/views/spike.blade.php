@@ -64,6 +64,7 @@ details pre { white-space: pre-wrap; font: 12px ui-monospace, Menlo, monospace; 
       <span class="timer" id="timer" aria-live="off">0:00 · $0.00</span>
     </div>
     <p class="hint" id="hint"></p>
+    <p id="feedback" hidden style="margin:10px 0 0"><a id="feedback-link" href="#">See your feedback</a> (written by an AI, ready a minute or two after the interview ends)</p>
   </section>
 
   <section class="card">
@@ -89,6 +90,13 @@ details pre { white-space: pre-wrap; font: 12px ui-monospace, Menlo, monospace; 
   const timerEl = $('timer'), hintEl = $('hint'), transcriptEl = $('transcript'), logEl = $('log'), downloadBtn = $('download');
 
   let pc = null, dc = null, mic = null, startedAt = 0, tick = null, hardStop = null, usageSeconds = 0, kickoffTimer = null;
+  // Where to tell the server this session ended, and why it did (finished, time_limit or connection_lost).
+  let endedUrl = null, endReason = null, feedbackUrl = null;
+  // The server keeps the transcript: the provider has none to fetch afterwards. Turns are posted
+  // every few seconds, numbered from 0 within the session. `firstTurn` is where this session's
+  // turns begin in `turns`, which also holds earlier sessions on this page for the download.
+  const TURN_SPLIT_CHARS = 3000, TURNS_PER_POST = 50, POST_EVERY_MS = 5000;
+  let turnsUrl = null, firstTurn = 0, postTimer = null, posting = false, lastTries = 0;
   const turns = [];
 
   function setStatus(text, cls) { statusText.textContent = text; statusEl.className = 'status' + (cls ? ' ' + cls : ''); }
@@ -96,12 +104,74 @@ details pre { white-space: pre-wrap; font: 12px ui-monospace, Menlo, monospace; 
   function fmt(s) { return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`; }
   function send(event) { if (dc && dc.readyState === 'open') { dc.send(JSON.stringify(event)); log(`→ ${event.type}`); } }
 
-  function addDelta(speaker, delta) {
-    if (!delta) return;
-    let last = turns[turns.length - 1];
-    if (!last || last.speaker !== speaker) { last = { speaker, text: '' }; turns.push(last); }
-    last.text += delta;
+  function addDelta(speaker, e) {
+    if (!e.delta) return;
+    let last = turns.length > firstTurn ? turns[turns.length - 1] : null;
+    // A new turn when the speaker changes, and when one turn has grown long, so no turn is too
+    // long for the server to take.
+    if (!last || last.speaker !== speaker || last.text.length >= TURN_SPLIT_CHARS) {
+      last = { speaker, text: '', start_ms: null, end_ms: null, rev: 0, sentRev: 0 };
+      turns.push(last);
+    }
+    last.text += e.delta;
+    // Milliseconds from the start of the session, as the provider reports them.
+    if (Number.isFinite(e.start_ms) && last.start_ms === null) last.start_ms = Math.max(0, Math.round(e.start_ms));
+    if (Number.isFinite(e.end_ms)) last.end_ms = Math.max(0, Math.round(e.end_ms));
+    last.rev++;
     render();
+  }
+
+  // The turns of this session that have changed since they were last saved.
+  function unsavedTurns() {
+    const batch = [];
+    for (let i = firstTurn; i < turns.length && batch.length < TURNS_PER_POST; i++) {
+      const t = turns[i];
+      if (t.rev !== t.sentRev && t.text.trim()) batch.push({ turn: t, rev: t.rev, body: { seq: i - firstTurn, speaker: t.speaker, text: t.text, start_ms: t.start_ms, end_ms: t.end_ms } });
+    }
+    return batch;
+  }
+
+  // Posting a turn again replaces it on the server, so a turn is posted while it is still growing
+  // and posted again when it has more. `closing` is for when the page is going away.
+  function postTurns(closing) {
+    if (!turnsUrl) return;
+    const batch = unsavedTurns();
+    if (!batch.length) return;
+    const payload = batch.map((b) => b.body);
+    if (closing && navigator.sendBeacon) {
+      const form = new FormData();
+      form.append('_token', CSRF);
+      form.append('turns', JSON.stringify(payload));
+      navigator.sendBeacon(turnsUrl, form);
+      return;
+    }
+    if (posting) return;
+    posting = true;
+    let saved = false;
+    const url = turnsUrl;
+    fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF },
+      body: JSON.stringify({ turns: payload }),
+      credentials: 'same-origin',
+      keepalive: true,
+    }).then((res) => {
+      saved = res.ok;
+      // Saved, or refused for good: either way these versions are not sent again. A busy server
+      // (429 or 5xx) is tried again on the next tick.
+      if (res.ok || (res.status >= 400 && res.status < 500 && res.status !== 429)) batch.forEach((b) => { b.turn.sentRev = b.rev; });
+      if (!res.ok) log(`transcript not saved (${res.status})`);
+      // The session is not ours, or its transcript has closed: stop posting.
+      if ([403, 404, 409].includes(res.status) && turnsUrl === url) turnsUrl = null;
+    }).catch(() => log('transcript not saved (network)')).finally(() => {
+      posting = false;
+      if (!unsavedTurns().length) return;
+      // More was waiting than one post holds, or more was said meanwhile: carry on. After a
+      // failure the timer tries again; once the session is over there is no timer, so try a few
+      // more times and then stop.
+      if (saved) postTurns();
+      else if (!postTimer && lastTries-- > 0) setTimeout(postTurns, 2000);
+    });
   }
   function render() {
     transcriptEl.innerHTML = '';
@@ -114,6 +184,34 @@ details pre { white-space: pre-wrap; font: 12px ui-monospace, Menlo, monospace; 
     }
     transcriptEl.scrollTop = transcriptEl.scrollHeight;
     downloadBtn.disabled = turns.length === 0;
+  }
+
+  // The server keeps the record of each session. It works out the time used from its own clock,
+  // so the page sends only the reason. Sending it twice is harmless.
+  function reportEnded(reason, closing) {
+    if (!endedUrl) return;
+    const url = endedUrl;
+    if (closing && navigator.sendBeacon) {
+      // A beacon can't set headers, so the CSRF token goes in the form.
+      const form = new FormData();
+      form.append('_token', CSRF);
+      form.append('reason', reason);
+      navigator.sendBeacon(url, form);
+      return;
+    }
+    endedUrl = null;
+    fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF },
+      body: JSON.stringify({ reason }),
+      credentials: 'same-origin',
+      keepalive: true,
+    }).then(async (res) => {
+      log(`ended reported (${res.status})`);
+      // The server may have ended the session itself, at the time limit. Its record is the true one.
+      const record = await res.json().catch(() => ({}));
+      if (record.end_reason === 'time_limit') setStatus('Time limit reached');
+    }).catch(() => log('ended not reported'));
   }
 
   function onEvent(msg) {
@@ -129,8 +227,8 @@ details pre { white-space: pre-wrap; font: 12px ui-monospace, Menlo, monospace; 
         send({ type: 'session.thinking.append', delegation_id: null, content: 'The candidate has joined and is listening. Begin the interview now with your greeting and the disclosure.' });
         kickoffTimer = setTimeout(() => { if (!turns.length) hintEl.textContent = "If the interviewer hasn't spoken, say hello to begin."; }, 6000);
         break;
-      case 'session.input_transcript.delta': addDelta('user', e.delta); break;
-      case 'session.output_transcript.delta': hintEl.textContent = ''; addDelta('interviewer', e.delta); break;
+      case 'session.input_transcript.delta': addDelta('user', e); break;
+      case 'session.output_transcript.delta': hintEl.textContent = ''; addDelta('interviewer', e); break;
       case 'session.usage.updated': if (e.usage && typeof e.usage.seconds === 'number') usageSeconds = e.usage.seconds; break;
       case 'session.delegation.created':
         // The spike has no backend. Give silent context so the interviewer carries on.
@@ -141,7 +239,8 @@ details pre { white-space: pre-wrap; font: 12px ui-monospace, Menlo, monospace; 
       case 'session.closed':
         if (e.usage && typeof e.usage.seconds === 'number') usageSeconds = e.usage.seconds;
         log(`  reason: ${e.reason || 'unknown'}`);
-        teardown(e.reason === 'expired' ? 'Time limit reached' : 'Finished');
+        if (e.reason === 'expired') endReason = 'time_limit';
+        teardown(endReason === 'time_limit' ? 'Time limit reached' : 'Finished');
         break;
       case 'error':
         log(`  ${e.error && e.error.code ? e.error.code : ''} ${e.error && e.error.message ? e.error.message : ''}`);
@@ -155,6 +254,7 @@ details pre { white-space: pre-wrap; font: 12px ui-monospace, Menlo, monospace; 
     timerEl.textContent = `${fmt(elapsed)} of ${fmt(MAX_SECONDS)} · $${(billed / 60 * PRICE_PER_MINUTE).toFixed(2)}`;
     if (elapsed >= MAX_SECONDS && !hardStop) {
       hintEl.textContent = 'Time is up. Ending the session.';
+      endReason = 'time_limit';
       send({ type: 'session.close' });
       // If the provider doesn't confirm, cut the connection anyway so billing can't run on.
       hardStop = setTimeout(() => teardown('Time limit reached'), 10000);
@@ -172,13 +272,15 @@ details pre { white-space: pre-wrap; font: 12px ui-monospace, Menlo, monospace; 
 
   async function start() {
     startBtn.disabled = true;
+    endedUrl = endReason = turnsUrl = null;
+    firstTurn = turns.length;
     hintEl.textContent = '';
     setStatus('Asking for your microphone…');
     try {
       mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
       pc = new RTCPeerConnection();
       pc.ontrack = (ev) => { $('remote').srcObject = ev.streams[0]; };
-      pc.onconnectionstatechange = () => { log(`connection: ${pc.connectionState}`); if (pc.connectionState === 'failed') teardown('Connection lost', true); };
+      pc.onconnectionstatechange = () => { log(`connection: ${pc.connectionState}`); if (pc.connectionState === 'failed') { endReason = 'connection_lost'; teardown('Connection lost', true); } };
       mic.getTracks().forEach((t) => pc.addTrack(t, mic));
       dc = pc.createDataChannel('oai-events');
       dc.addEventListener('message', onEvent);
@@ -195,6 +297,11 @@ details pre { white-space: pre-wrap; font: 12px ui-monospace, Menlo, monospace; 
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.message || (res.status === 429 ? 'Too many sessions started this hour.' : `The server returned ${res.status}.`));
+      endedUrl = body.ended_url || null;
+      turnsUrl = body.turns_url || null;
+      feedbackUrl = body.feedback_url || null;
+      $('feedback').hidden = true;
+      postTimer = setInterval(postTurns, POST_EVERY_MS);
       log(`session ${body.session_id} (${body.provider})`);
       await pc.setRemoteDescription({ type: 'answer', sdp: body.sdp });
       endBtn.disabled = false;
@@ -204,19 +311,25 @@ details pre { white-space: pre-wrap; font: 12px ui-monospace, Menlo, monospace; 
   }
 
   function teardown(reason, isError) {
-    clearInterval(tick); clearTimeout(hardStop); clearTimeout(kickoffTimer);
-    tick = hardStop = kickoffTimer = null;
+    clearInterval(tick); clearTimeout(hardStop); clearTimeout(kickoffTimer); clearInterval(postTimer);
+    tick = hardStop = kickoffTimer = postTimer = null;
+    // The last words first, then the end. The server takes turns for a minute after the end.
+    lastTries = 3;
+    postTurns();
     if (dc) { try { dc.close(); } catch {} }
     if (pc) { try { pc.close(); } catch {} }
     if (mic) mic.getTracks().forEach((t) => t.stop());
     dc = pc = mic = null;
+    // A session that stopped on an error, with no other cause known, counts as a lost connection.
+    reportEnded(endReason || (isError ? 'connection_lost' : 'finished'));
     setStatus(reason, isError ? 'error' : '');
+    if (feedbackUrl) { $('feedback-link').href = feedbackUrl; $('feedback').hidden = false; feedbackUrl = null; }
     startBtn.disabled = false; startBtn.textContent = 'Start again';
     endBtn.disabled = true;
   }
 
   startBtn.addEventListener('click', start);
-  endBtn.addEventListener('click', () => { endBtn.disabled = true; send({ type: 'session.close' }); hardStop = setTimeout(() => teardown('Finished'), 10000); });
+  endBtn.addEventListener('click', () => { endBtn.disabled = true; endReason = endReason || 'finished'; send({ type: 'session.close' }); hardStop = setTimeout(() => teardown('Finished'), 10000); });
   downloadBtn.addEventListener('click', () => {
     const text = turns.map((t) => `${t.speaker === 'user' ? 'You' : 'Interviewer'}: ${t.text.trim()}`).join('\n\n');
     const a = document.createElement('a');
@@ -225,7 +338,8 @@ details pre { white-space: pre-wrap; font: 12px ui-monospace, Menlo, monospace; 
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   });
-  window.addEventListener('pagehide', () => { if (dc) send({ type: 'session.close' }); });
+  // Closing the page ends the session without the person pressing End.
+  window.addEventListener('pagehide', () => { if (dc) send({ type: 'session.close' }); postTurns(true); reportEnded(endReason || 'connection_lost', true); });
 })();
 </script>
 </body>

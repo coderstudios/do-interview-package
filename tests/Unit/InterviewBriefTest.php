@@ -63,3 +63,40 @@ it('stays well inside the GPT-Live instruction limit', function () {
     // About four characters a token; the limit is 16,384 tokens.
     expect(strlen($instructions) / 4)->toBeLessThan(16384 / 4);
 });
+
+it('rejects a rubric entry with no tag, and reads levels as text', function () {
+    $data = json_decode((string) file_get_contents(__DIR__.'/../../resources/examples/scenarios/job-interview.json'), true);
+
+    $brief = InterviewBrief::fromArray(['rubric' => [['tag' => 'structure', 'levels' => [1 => 'Hard to follow', 5 => 'Clear']]]] + $data);
+    expect($brief->rubric)->toBe([['tag' => 'structure', 'levels' => ['1' => 'Hard to follow', '5' => 'Clear']]]);
+
+    expect(fn () => InterviewBrief::fromArray(['rubric' => [['levels' => ['1' => 'x']]]] + $data))
+        ->toThrow(InvalidArgumentException::class, 'Rubric entry 0 in the interview brief has no tag.');
+});
+
+it('turns into an array that reads back as the same brief', function () {
+    $brief = InterviewBrief::fromJsonFile(__DIR__.'/../../resources/examples/scenarios/job-interview.json');
+
+    expect(InterviewBrief::fromArray($brief->toArray()))->toEqual($brief)
+        ->and($brief->durationMinutes)->toBe(15)
+        ->and($brief->questions)->toHaveCount(8)
+        ->and(array_column($brief->rubric, 'tag'))->toBe(['structure', 'evidence', 'impact']);
+});
+
+it('renders the general job interview well inside the instruction limit, even at its largest', function () {
+    $brief = InterviewBrief::fromJsonFile(__DIR__.'/../../resources/examples/scenarios/job-interview.json');
+    $largest = new InterviewBrief(
+        scenario: $brief->scenario,
+        organisation: str_repeat('o', 120),
+        role: str_repeat('r', 120),
+        persona: ['name' => str_repeat('n', 40), 'style' => str_repeat('s', 80)],
+        disclosure: $brief->disclosure,
+        durationMinutes: 60,
+        // The most a generated brief can hold: 13 questions of 300 characters, each with 3 follow-ups of 200.
+        questions: array_map(fn (int $i) => ['id' => "q{$i}", 'text' => str_repeat('q', 300), 'probes' => array_fill(0, 3, str_repeat('p', 200)), 'rubric_tags' => ['structure']], range(1, 13)),
+        rubric: $brief->rubric,
+        boundaries: $brief->boundaries,
+    );
+
+    expect(strlen(app(GptLiveBriefRenderer::class)->render($largest)) / 4)->toBeLessThan(16384 / 2);
+});

@@ -1,0 +1,29 @@
+{
+  "scenario": "job_interview",
+  "organisation": "the employer",
+  "role": "the job you applied for",
+  "persona": { "name": "Alex", "style": "friendly and professional" },
+  "disclosure": "I'm an AI interviewer. This is a practice session, and nothing you say here is shared with an employer.",
+  "duration_minutes": 15,
+  "questions": [
+    { "id": "q1", "text": "To start, tell me a bit about yourself and what brought you to apply for this role.", "probes": ["What about the role caught your eye?", "What do you know about what we do?"], "rubric_tags": ["structure", "evidence"] },
+    { "id": "q2", "text": "Which part of your experience so far is most useful for this job, and why?", "probes": ["Can you give me one example of that?", "What was your own part in it?"], "rubric_tags": ["evidence", "impact"] },
+    { "id": "q3", "text": "Tell me about a time you worked with other people to get something done.", "probes": ["What was your part in it?", "How did it turn out?"], "rubric_tags": ["structure", "evidence", "impact"] },
+    { "id": "q4", "text": "Describe a problem you had to solve where the answer wasn't obvious at first.", "probes": ["How did you decide what to try?", "What was the result?"], "rubric_tags": ["structure", "evidence", "impact"] },
+    { "id": "q5", "text": "Tell me about a time something went wrong, or you made a mistake. What did you do?", "probes": ["What did you learn from it?", "What would you do differently now?"], "rubric_tags": ["structure", "evidence"] },
+    { "id": "q6", "text": "How do you organise your time when you have several things to finish at once?", "probes": ["Can you give me a recent example?", "What happened in the end?"], "rubric_tags": ["structure", "evidence"] },
+    { "id": "q7", "text": "Tell me about something you achieved that you are proud of.", "probes": ["What difference did it make?", "What did you have to do to get there?"], "rubric_tags": ["evidence", "impact"] },
+    { "id": "q8", "text": "Where would you like to be in two or three years, and how does this role help you get there?", "probes": ["What would you want to learn first?"], "rubric_tags": ["structure", "impact"] }
+  ],
+  "rubric": [
+    { "tag": "structure", "levels": { "1": "Hard to follow, or never reaches the point", "3": "A clear beginning, middle and end", "5": "Sets the scene briefly, says what they did, and ends on the result" } },
+    { "tag": "evidence", "levels": { "1": "General claims with no example", "3": "One real example with their own part in it", "5": "A specific example with details: what, when, and what they did themselves" } },
+    { "tag": "impact", "levels": { "1": "No result or outcome mentioned", "3": "Says what happened in the end", "5": "Says what changed because of what they did, with a number or a clear before and after" } }
+  ],
+  "boundaries": [
+    "stay in role as the interviewer",
+    "no personal questions beyond the brief",
+    "stop if the user is distressed"
+  ],
+  "sources": []
+}

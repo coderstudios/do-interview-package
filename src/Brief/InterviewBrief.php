@@ -10,6 +10,9 @@ use InvalidArgumentException;
  */
 final readonly class InterviewBrief
 {
+    /** The version of the JSON shape, kept beside a stored brief. */
+    public const VERSION = 1;
+
     /**
      * @param  array{name: string, style: string}  $persona
      * @param  list<array{id: string, text: string, probes: list<string>, rubric_tags: list<string>}>  $questions
@@ -64,6 +67,18 @@ final readonly class InterviewBrief
             ];
         }
 
+        $rubric = [];
+        foreach ((array) ($data['rubric'] ?? []) as $i => $entry) {
+            if (! is_array($entry) || ! is_string($entry['tag'] ?? null) || $entry['tag'] === '') {
+                throw new InvalidArgumentException("Rubric entry {$i} in the interview brief has no tag.");
+            }
+            $levels = [];
+            foreach ((array) ($entry['levels'] ?? []) as $level => $meaning) {
+                $levels[(string) $level] = (string) $meaning;
+            }
+            $rubric[] = ['tag' => $entry['tag'], 'levels' => $levels];
+        }
+
         $persona = (array) $data['persona'];
 
         return new self(
@@ -74,10 +89,31 @@ final readonly class InterviewBrief
             disclosure: (string) $data['disclosure'],
             durationMinutes: (int) $data['duration_minutes'],
             questions: $questions,
-            rubric: array_values((array) ($data['rubric'] ?? [])),
+            rubric: $rubric,
             boundaries: array_values(array_map('strval', (array) ($data['boundaries'] ?? []))),
             sources: array_values((array) ($data['sources'] ?? [])),
         );
+    }
+
+    /**
+     * The same shape fromArray() reads.
+     *
+     * @return array<string, mixed>
+     */
+    public function toArray(): array
+    {
+        return [
+            'scenario' => $this->scenario,
+            'organisation' => $this->organisation,
+            'role' => $this->role,
+            'persona' => $this->persona,
+            'disclosure' => $this->disclosure,
+            'duration_minutes' => $this->durationMinutes,
+            'questions' => $this->questions,
+            'rubric' => $this->rubric,
+            'boundaries' => $this->boundaries,
+            'sources' => $this->sources,
+        ];
     }
 
     public static function fromJsonFile(string $path): self

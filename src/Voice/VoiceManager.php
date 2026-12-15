@@ -4,6 +4,7 @@ namespace CoderStudios\DoInterview\Voice;
 
 use CoderStudios\DoInterview\Brief\Renderers\GptLiveBriefRenderer;
 use CoderStudios\DoInterview\Contracts\VoiceProvider;
+use CoderStudios\DoInterview\Support\WebSocket\WebSocketConnector;
 use CoderStudios\DoInterview\Voice\Drivers\FakeVoiceDriver;
 use CoderStudios\DoInterview\Voice\Drivers\OpenAiLiveDriver;
 use Illuminate\Http\Client\Factory as Http;
@@ -29,6 +30,7 @@ final class VoiceManager extends Manager
             $this->container->make(Http::class),
             $this->container->make(GptLiveBriefRenderer::class),
             (array) $this->config->get('do-interview.providers.openai-live', []),
+            $this->container->make(WebSocketConnector::class),
         );
     }
 

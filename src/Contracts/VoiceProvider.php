@@ -29,6 +29,14 @@ interface VoiceProvider
      */
     public function startSession(InterviewBrief $brief, SessionOptions $options): ClientSession;
 
+    /**
+     * Ends the provider's session from the server, whatever the browser is doing. It returns once
+     * the provider has confirmed the session is closed, or has said it no longer has one.
+     *
+     * @throws VoiceProviderException when the provider could not be reached or did not confirm
+     */
+    public function endSession(string $providerSessionId): void;
+
     /** Null when the provider only streams transcripts live; the browser then posts them back. */
     public function fetchTranscript(string $providerSessionId): ?Transcript;
 

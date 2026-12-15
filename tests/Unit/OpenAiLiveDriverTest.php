@@ -2,6 +2,7 @@
 
 use CoderStudios\DoInterview\Brief\Renderers\GptLiveBriefRenderer;
 use CoderStudios\DoInterview\Contracts\VoiceProvider;
+use CoderStudios\DoInterview\Support\WebSocket\WebSocketConnector;
 use CoderStudios\DoInterview\Voice\Drivers\FakeVoiceDriver;
 use CoderStudios\DoInterview\Voice\Drivers\OpenAiLiveDriver;
 use CoderStudios\DoInterview\Voice\SessionOptions;
@@ -21,7 +22,7 @@ function liveDriver(array $config = []): OpenAiLiveDriver
         'model' => 'gpt-live-1.1',
         'voice' => 'vesper',
         'price_per_minute_usd' => 0.05,
-    ], $config));
+    ], $config), app(WebSocketConnector::class));
 }
 
 it('relays the SDP offer to GPT-Live and returns the answer', function () {

@@ -12,7 +12,7 @@ use InvalidArgumentException;
  *
  * Layout under each path:
  *   scenarios/{name}.json                 an InterviewBrief
- *   prompts/{driver}/{template}.blade.php a prompt template (see GptLiveBriefRenderer)
+ *   prompts/{driver}/{template}.blade.php a prompt template (see GptLiveBriefRenderer and PromptComposer)
  */
 final class ContentRepository
 {

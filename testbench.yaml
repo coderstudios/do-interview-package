@@ -1,9 +1,19 @@
 # Testbench boots a bare Laravel app around the package, for `composer serve` and for Larastan.
-# Set OPENAI_API_KEY and APP_KEY in your shell before `composer serve` (see README.md).
+# Put APP_KEY and the provider keys in .env before `composer serve` (see "Try it locally" in README.md).
 providers:
   - CoderStudios\DoInterview\DoInterviewServiceProvider
+  # Local only: binds the development gate, so the bare app lets its test user have an interview.
+  - Workbench\App\Providers\WorkbenchServiceProvider
+
+# Local only: workbench/routes/web.php gives the bare app a `login` route that signs in a test user,
+# so the pipeline's pages (intake onwards) can be tried from /interviews/new.
+workbench:
+  start: /interviews/new
+  discovers:
+    web: true
 
 env:
+  - DO_INTERVIEW_ROUTES=true
   - DO_INTERVIEW_SPIKE=true
   # Local only: the bare app has no login, so the spike runs without the auth middleware here.
   - DO_INTERVIEW_SPIKE_MIDDLEWARE=web
