@@ -210,10 +210,20 @@ return [
     'session' => [
         'max_seconds' => (int) env('DO_INTERVIEW_SESSION_MAX_SECONDS', 1800),
         'starts_per_hour' => (int) env('DO_INTERVIEW_SESSION_STARTS_PER_HOUR', 10),
-        // This many seconds before the end, the page tells the interviewer, silently, to let the
-        // candidate finish, ask nothing new and close. Once per session, the spike's included. A
-        // session no longer than this gets no warning. 0 switches it off.
+        // The interviewer has no clock, so the page sends it notes about the time (README, "Time
+        // running out"). The spike's page does the same.
+        //
+        // The wind-down: this many seconds before the end the interviewer is told, silently, to let
+        // the candidate finish, ask nothing new and close. In a long session it comes earlier: a
+        // tenth of the session before the end, when that is more. 0 switches it off.
         'warn_seconds_before_end' => (int) env('DO_INTERVIEW_SESSION_WARN_SECONDS', 60),
+        // The order to close: this many seconds before the end the interviewer is instructed to
+        // say a short closing now, breaking in politely if the candidate is still speaking. It
+        // is what gets the closing said inside the time. 0 switches it off.
+        'close_seconds_before_end' => (int) env('DO_INTERVIEW_SESSION_CLOSE_SECONDS', 20),
+        // Silent time checks at half and three quarters of the way through, so the interviewer
+        // can drop follow-ups while that still helps.
+        'time_checks' => (bool) env('DO_INTERVIEW_SESSION_TIME_CHECKS', true),
     ],
 
     /*

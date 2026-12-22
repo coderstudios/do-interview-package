@@ -8,7 +8,7 @@ use CoderStudios\DoInterview\Contracts\VoiceProvider;
 use CoderStudios\DoInterview\Sessions\SessionAllowance;
 use CoderStudios\DoInterview\Sessions\SessionOwner;
 use CoderStudios\DoInterview\Sessions\SessionStarter;
-use CoderStudios\DoInterview\Sessions\TimeWarning;
+use CoderStudios\DoInterview\Sessions\TimeNotes;
 use CoderStudios\DoInterview\Voice\VoiceProviderException;
 use Illuminate\Contracts\View\Factory as ViewFactory;
 use Illuminate\Contracts\View\View;
@@ -37,7 +37,7 @@ final class SpikeController
             'provider' => $voice->name(),
             'voiceName' => config("do-interview.providers.{$voice->name()}.voice"),
             'maxSeconds' => $seconds = $this->allowance->seconds($brief),
-            'warning' => TimeWarning::forSession($seconds),
+            'timeNotes' => TimeNotes::forSession($seconds),
             'pricePerMinute' => $voice->estimateCost(60)->toDecimal(),
         ]);
     }

@@ -356,19 +356,26 @@ describe('the gate at the start of a session', function () {
         $response->assertJsonPath('seconds_allowed', 240)->assertJsonPath('max_seconds', 240);
     });
 
-    it('sends the time warning for the length it grants, and none when the grant is no longer than the lead time', function () {
+    it('sends the notes about the time for the length it grants, and no wind-down when the grant is no longer than its lead time', function () {
         config()->set('do-interview.session.warn_seconds_before_end', 240);
+        config()->set('do-interview.session.time_checks', false);
         $interview = gatedInterview();
         $this->actingAs(gateUser());
 
-        // The page offered six minutes, so it had a warning at four minutes left.
+        // The page offered six minutes, so it had a wind-down at four minutes left.
         expect($this->get("/interviews/{$interview->id}/session")->getContent())->toContain('"seconds_before_end":240');
 
+        // Four minutes granted: only the order to close, and the opening names the real length.
         $this->hostGate->answer = GateResult::allow(240);
-        $this->postJson("/interviews/{$interview->id}/session", ['sdp' => GATE_OFFER])->assertCreated()->assertJsonPath('warning', null);
+        $this->postJson("/interviews/{$interview->id}/session", ['sdp' => GATE_OFFER])->assertCreated()
+            ->assertJsonCount(1, 'time_notes.notes')
+            ->assertJsonPath('time_notes.notes.0.kind', 'instruction')
+            ->assertJsonPath('time_notes.opening', fn (string $opening) => str_starts_with($opening, 'This session lasts 4 minutes,'));
 
         $this->hostGate->answer = GateResult::allow(300);
-        $this->postJson("/interviews/{$interview->id}/session", ['sdp' => GATE_OFFER])->assertCreated()->assertJsonPath('warning.seconds_before_end', 240);
+        $this->postJson("/interviews/{$interview->id}/session", ['sdp' => GATE_OFFER])->assertCreated()
+            ->assertJsonPath('time_notes.notes.0.seconds_before_end', 240)
+            ->assertJsonPath('time_notes.notes.1.seconds_before_end', 20);
     });
 
     it('never runs longer than the interview was planned for, the host\'s ceiling, or shorter than a minute', function (int $granted, int $minutes, int $ceiling, int $seconds) {

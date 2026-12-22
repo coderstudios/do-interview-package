@@ -14,7 +14,7 @@ use CoderStudios\DoInterview\Models\TranscriptTurn;
 use CoderStudios\DoInterview\Reasoning\ReasoningManager;
 use CoderStudios\DoInterview\Sessions\EndReason;
 use CoderStudios\DoInterview\Sessions\SessionAllowance;
-use CoderStudios\DoInterview\Sessions\TimeWarning;
+use CoderStudios\DoInterview\Sessions\TimeNotes;
 use CoderStudios\DoInterview\Voice\Drivers\FakeVoiceDriver;
 use CoderStudios\DoInterview\Voice\Drivers\OpenAiLiveDriver;
 use CoderStudios\DoInterview\Voice\VoiceManager;
@@ -119,36 +119,35 @@ describe('the session page', function () {
             ->not->toContain('openai')->not->toContain('oai-')->not->toContain('gpt')->not->toContain('claude')->not->toContain('anthropic');
     });
 
-    it('tells the interviewer once, silently, when the time set in config is left', function (int $lead, string $left) {
-        config()->set('do-interview.session.warn_seconds_before_end', $lead);
+    it('sends the interviewer its notes about the time, each once, the order to close as an instruction', function () {
+        $page = $this->actingAs(sessionUser())->get('/interviews/'.readyInterview()->id.'/session')->getContent(); // six minutes
 
-        $page = $this->actingAs(sessionUser())->get('/interviews/'.readyInterview()->id.'/session')->getContent();
-
-        $message = "About {$left} of the interview is left. Let the candidate finish the answer they are giving now, without interrupting them. "
-            .'Do not ask another main question or a follow-up. When they have finished, go straight to your closing and end the interview.';
         expect($page)
-            ->toContain('let warning = '.json_encode(['seconds_before_end' => $lead, 'message' => $message], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT).';')
-            // Once, as context the interviewer is not asked to say.
-            ->toContain('if (warning && !warned && left > 0 && left <= warning.seconds_before_end) {')
-            ->toContain('warned = true;')
-            ->toContain("send({ type: 'session.thinking.append', delegation_id: null, content: warning.message });")
-            // Start sends the warning for the length the gate grants then.
-            ->toContain('if (body.warning !== undefined) warning = body.warning;');
-    })->with([
-        'the default' => [60, 'one minute'],
-        'whole minutes' => [120, '2 minutes'],
-        'seconds' => [90, '90 seconds'],
-    ]);
+            ->toContain('let timeNotes = '.json_encode(TimeNotes::forSession(360)->toArray(), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT).';')
+            // Silent context, except the order to close, which the interviewer must act on.
+            ->toContain("const NOTE_EVENTS = { context: 'session.thinking.append', instruction: 'session.instructions.append' };")
+            // Each once and in order; after a stall only the latest is sent.
+            ->toContain('while (notesSent < timeNotes.notes.length && left <= timeNotes.notes[notesSent].seconds_before_end) due = timeNotes.notes[notesSent++];')
+            ->toContain('if (due && left > 0) send({ type: NOTE_EVENTS[due.kind] || NOTE_EVENTS.context, delegation_id: null, content: due.message });')
+            // The session's real length goes with the note that starts the interview.
+            ->toContain("Begin the interview now with your greeting and the disclosure. ' + timeNotes.opening });")
+            // Start sends the notes for the length the gate grants then.
+            ->toContain('if (body.time_notes && Array.isArray(body.time_notes.notes)) timeNotes = body.time_notes;');
+    });
 
-    it('sends no warning in a session no longer than the lead time, or when it is switched off', function (int $lead) {
+    it('sends no wind-down in a session no longer than its lead time, or when it is switched off', function (int $lead) {
         config()->set('do-interview.session.warn_seconds_before_end', $lead);
         $interview = readyInterview(); // six minutes
         $this->actingAs(sessionUser());
 
         expect($this->get("/interviews/{$interview->id}/session")->getContent())
-            ->toContain('let warning = null;')
-            ->not->toContain('seconds_before_end":');
-        $this->postJson("/interviews/{$interview->id}/session", ['sdp' => SESSION_OFFER])->assertCreated()->assertJsonPath('warning', null);
+            ->toContain('let timeNotes = {')
+            ->not->toContain('Do not ask another main question');
+        $notes = $this->postJson("/interviews/{$interview->id}/session", ['sdp' => SESSION_OFFER])->assertCreated()->json('time_notes.notes');
+
+        // The order to close is still sent.
+        expect(implode(' ', array_column($notes, 'message')))->not->toContain('Do not ask another main question')
+            ->and(end($notes))->toMatchArray(['seconds_before_end' => 20, 'kind' => 'instruction']);
     })->with(['as long as the session' => [360], 'longer' => [600], 'off' => [0]]);
 
     it('lets the interviewer finish its closing at the time limit, within ten seconds', function () {
@@ -163,16 +162,20 @@ describe('the session page', function () {
         expect(10)->toBeLessThan(config('do-interview.stop.grace_seconds'));
     });
 
-    it('reads the warning time from the environment, a minute unless it is set', function () {
-        $config = fn () => (require __DIR__.'/../../config/do-interview.php')['session']['warn_seconds_before_end'];
+    it('reads the times of the notes from the environment: a minute and twenty seconds unless they are set', function () {
+        $config = fn () => (require __DIR__.'/../../config/do-interview.php')['session'];
 
-        expect($config())->toBe(60);
+        expect($config())->toMatchArray(['warn_seconds_before_end' => 60, 'close_seconds_before_end' => 20, 'time_checks' => true]);
 
         putenv('DO_INTERVIEW_SESSION_WARN_SECONDS=45');
+        putenv('DO_INTERVIEW_SESSION_CLOSE_SECONDS=15');
+        putenv('DO_INTERVIEW_SESSION_TIME_CHECKS=false');
         try {
-            expect($config())->toBe(45);
+            expect($config())->toMatchArray(['warn_seconds_before_end' => 45, 'close_seconds_before_end' => 15, 'time_checks' => false]);
         } finally {
             putenv('DO_INTERVIEW_SESSION_WARN_SECONDS');
+            putenv('DO_INTERVIEW_SESSION_CLOSE_SECONDS');
+            putenv('DO_INTERVIEW_SESSION_TIME_CHECKS');
         }
     });
 
@@ -341,7 +344,7 @@ describe('starting', function () {
             'config' => ['data_channel' => 'events'],
             'id' => $session->id,
             'seconds_allowed' => 360,
-            'warning' => TimeWarning::forSession(360)?->toArray(),
+            'time_notes' => TimeNotes::forSession(360)->toArray(),
             'ended_url' => route('do-interview.sessions.ended', ['session' => $session->id]),
             'turns_url' => route('do-interview.sessions.turns', ['session' => $session->id]),
             'feedback_url' => route('do-interview.feedback', ['session' => $session->id]),

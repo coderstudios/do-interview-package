@@ -103,9 +103,13 @@ button:disabled { opacity: .45; cursor: default; }
   // The channel the voice service sends its events on. The server names it.
   const DATA_CHANNEL = @json($dataChannel);
   let secondsAllowed = {{ (int) $seconds }};
-  // The note that tells the interviewer, silently, that time is nearly up: when to send it and what
-  // it says. Sent once. Null when this session gets none. Start may change it, with the length.
-  let warning = @json($warning?->toArray());
+  // What the interviewer is told about the time, and when: it has no clock of its own. `opening`
+  // goes with the note that starts the interview. Each of `notes` is sent once, when that many
+  // seconds are left, in order. Start may change them, with the length.
+  let timeNotes = @json($timeNotes->toArray());
+  // A context note is taken into account silently. An instruction is acted on at once: the last
+  // note, the order to close, is one, so that the closing is spoken before the time runs out.
+  const NOTE_EVENTS = { context: 'session.thinking.append', instruction: 'session.instructions.append' };
   // At the time limit the page asks the voice service to close, which lets a reply under way
   // finish, and waits this long for it to confirm. Kept under the server's stop grace (15 seconds
   // by default), so the page's own close still arrives first.
@@ -127,7 +131,7 @@ button:disabled { opacity: .45; cursor: default; }
   let pc = null, dc = null, mic = null, wakeLock = null;
   let startedAt = 0, tick = null, hardStop = null, kickoffTimer = null, postTimer = null;
   // Where to tell the server this session ended, and why it did. One session to a page load.
-  let endedUrl = null, turnsUrl = null, feedbackUrl = null, endReason = null, over = false, wentAway = false, warned = false;
+  let endedUrl = null, turnsUrl = null, feedbackUrl = null, endReason = null, over = false, wentAway = false, notesSent = 0;
   // The server keeps the transcript: the voice service has none to fetch afterwards. Turns are
   // posted every few seconds, numbered from 0.
   const TURN_SPLIT_CHARS = 3000, TURNS_PER_POST = 50, POST_EVERY_MS = 5000;
@@ -324,7 +328,7 @@ button:disabled { opacity: .45; cursor: default; }
       case 'session.started':
         begin();
         // Silent context asking the interviewer to open. If it does not speak, the person can say hello.
-        send({ type: 'session.thinking.append', delegation_id: null, content: 'The candidate has joined and is listening. Begin the interview now with your greeting and the disclosure.' });
+        send({ type: 'session.thinking.append', delegation_id: null, content: 'The candidate has joined and is listening. Begin the interview now with your greeting and the disclosure. ' + timeNotes.opening });
         kickoffTimer = setTimeout(() => { if (!turns.length) hintEl.textContent = "If the interviewer hasn't spoken, say hello to begin."; }, 6000);
         break;
       case 'session.input_transcript.delta': addDelta('user', e); break;
@@ -364,11 +368,7 @@ button:disabled { opacity: .45; cursor: default; }
     const left = Math.max(0, secondsAllowed - (performance.now() - startedAt) / 1000);
     timerEl.textContent = fmt(Math.ceil(left));
     timerEl.classList.toggle('low', left <= 60);
-    if (warning && !warned && left > 0 && left <= warning.seconds_before_end) {
-      warned = true;
-      // Context the interviewer takes into account, not words it is asked to say.
-      send({ type: 'session.thinking.append', delegation_id: null, content: warning.message });
-    }
+    sendTimeNote(left);
     if (left <= 0 && !hardStop) {
       hintEl.textContent = 'Time is up. The interviewer is finishing.';
       endReason = 'time_limit';
@@ -376,6 +376,14 @@ button:disabled { opacity: .45; cursor: default; }
       // The service's session.closed ends the page as soon as the closing words are spoken.
       hardStop = setTimeout(() => finish('time_limit'), CLOSE_WAIT_MS);
     }
+  }
+
+  // Tell the interviewer how the time is going. Each note is sent once. If the clock has passed
+  // more than one since the last look, only the latest is sent: the earlier ones are out of date.
+  function sendTimeNote(left) {
+    let due = null;
+    while (notesSent < timeNotes.notes.length && left <= timeNotes.notes[notesSent].seconds_before_end) due = timeNotes.notes[notesSent++];
+    if (due && left > 0) send({ type: NOTE_EVENTS[due.kind] || NOTE_EVENTS.context, delegation_id: null, content: due.message });
   }
 
   function waitForIce(peer) {
@@ -475,7 +483,7 @@ button:disabled { opacity: .45; cursor: default; }
       turnsUrl = body.turns_url || null;
       feedbackUrl = body.feedback_url || null;
       if (Number.isFinite(body.seconds_allowed) && body.seconds_allowed > 0) secondsAllowed = body.seconds_allowed;
-      if (body.warning !== undefined) warning = body.warning;
+      if (body.time_notes && Array.isArray(body.time_notes.notes)) timeNotes = body.time_notes;
       // The person left while the session was being set up: end it now, not when they come back.
       if (wentAway || document.visibilityState === 'hidden') { endReason = 'connection_lost'; return finish('background'); }
       postTimer = setInterval(postTurns, POST_EVERY_MS);

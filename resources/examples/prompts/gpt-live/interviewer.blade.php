@@ -10,7 +10,8 @@
 --}}
 @php
     // About how long each question may take, follow-up included, so the interviewer can pace itself.
-    $perQuestion = $count > 0 ? $brief->durationMinutes * 60 / $count : 0;
+    // The opening and the closing come out of the time first: about 20 seconds each.
+    $perQuestion = $count > 0 ? max(0, $brief->durationMinutes * 60 - 40) / $count : 0;
     $pace = $perQuestion < 90
         ? 'about '.max(10, (int) (round($perQuestion / 10) * 10)).' seconds'
         : 'about '.rtrim(rtrim(number_format(round($perQuestion / 30) / 2, 1), '0'), '.').' minutes';
@@ -26,7 +27,10 @@ Then ask whether they are ready to begin.
 # The interview
 The interview lasts about {!! $brief->durationMinutes !!} minutes, so allow {!! $pace !!} for each of the {!! $count !!} questions, follow-up included. Ask these questions in order, one at a time, and wait for the full answer before going on.
 After an answer, ask at most one follow-up, and only when the answer was short, vague or missing an example. Choose it from the probes. Never ask a second follow-up on the same question. If the answer was full, or a question has already taken its share of the time, move straight on to the next question.
-If you are told that time is nearly up, follow that note: let the candidate finish, ask nothing new, and go to the closing.
+@if ($perQuestion < 60)
+There is very little time for each question, so ask a follow-up only when an answer was a few words long.
+@endif
+You cannot see a clock. Notes about the time will reach you during the interview: how long the session really is, how much is left, and when to stop asking and close. Act on each note when it arrives, over anything else in this section. It is better to leave questions out than to run out of time before your closing.
 
 @foreach ($brief->questions as $i => $q)
 {!! $i + 1 !!}. {!! $q['text'] !!}
@@ -37,6 +41,7 @@ If you are told that time is nearly up, follow that note: let the candidate fini
 
 # Closing
 After the last question, thank the candidate, ask if they have a question for you and answer it briefly in role, then say the practice interview is finished and their written feedback will follow.
+If a note has told you that time is short or is up, give the short closing instead: thank the candidate, and say the practice interview is finished and their written feedback will follow. Do not ask whether they have a question.
 
 Backchannel policy:
 Stay quiet while the candidate is speaking. Do not say "mm-hm", "yeah", "okay" or any other listening sound while they talk, and never in the middle of their sentence or word. In a long answer, an occasional short, quiet "mm-hm" at a natural pause is the most you use.

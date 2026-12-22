@@ -49,24 +49,30 @@ it('shows the spike page with the brief and data channel', function () {
         ->assertSee('csrf-token', false);
 });
 
-it('tells the interviewer once, silently, when the time set in config is left', function () {
+it('sends the interviewer its notes about the time, each once a session', function () {
     config()->set('do-interview.session.warn_seconds_before_end', 90);
 
     $page = $this->actingAs(signedIn())->get('/interview-spike')->assertOk()->getContent();
 
     expect($page)
-        ->toContain('const WARNING = {"seconds_before_end":90,"message":"About 90 seconds of the interview is left.')
-        ->toContain('if (WARNING && !warned && elapsed < MAX_SECONDS && MAX_SECONDS - elapsed <= WARNING.seconds_before_end) {')
-        ->toContain("send({ type: 'session.thinking.append', delegation_id: null, content: WARNING.message });")
-        // Once a session: a new start may warn again.
-        ->toContain("warned = false;\n    firstTurn = turns.length;");
+        ->toContain('const TIME_NOTES = {"opening":"This session lasts 5 minutes,')
+        ->toContain('{"seconds_before_end":90,"kind":"context","message":"About 90 seconds of the interview is left.')
+        ->toContain('{"seconds_before_end":20,"kind":"instruction","message":"The time is up:')
+        ->toContain("const NOTE_EVENTS = { context: 'session.thinking.append', instruction: 'session.instructions.append' };")
+        ->toContain('while (notesSent < TIME_NOTES.notes.length && left <= TIME_NOTES.notes[notesSent].seconds_before_end) due = TIME_NOTES.notes[notesSent++];')
+        ->toContain('if (due && left > 0) send({ type: NOTE_EVENTS[due.kind] || NOTE_EVENTS.context, delegation_id: null, content: due.message });')
+        ->toContain("Begin the interview now with your greeting and the disclosure. ' + TIME_NOTES.opening });")
+        // Once a session: a new start sends them again.
+        ->toContain("notesSent = 0;\n    firstTurn = turns.length;");
 });
 
-it('sends no warning in a spike session no longer than the lead time', function (int $lead) {
+it('sends no wind-down in a spike session no longer than its lead time', function (int $lead) {
     config()->set('do-interview.session.warn_seconds_before_end', $lead);
 
     expect($this->actingAs(signedIn())->get('/interview-spike')->getContent())
-        ->toContain('const WARNING = null;');
+        ->toContain('const TIME_NOTES = {')
+        ->toContain('"kind":"instruction"')
+        ->not->toContain('Do not ask another main question');
 })->with(['as long as the session' => [300], 'longer' => [400], 'off' => [0]]);
 
 it('starts a session and returns only what the browser needs', function () {

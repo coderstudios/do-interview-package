@@ -68,7 +68,9 @@ it('tells the example interviewer to listen quietly, stay neutral, ask one follo
         ->toContain('ask at most one follow-up')
         ->toContain('Never ask a second follow-up on the same question.')
         ->toContain("about {$brief->durationMinutes} minutes, so allow about ")
-        ->toContain('If you are told that time is nearly up, follow that note')
+        ->toContain('You cannot see a clock. Notes about the time will reach you during the interview')
+        ->toContain('Act on each note when it arrives, over anything else in this section.')
+        ->toContain('give the short closing instead')
         ->not->toContain('@php')
         ->not->toContain('$perQuestion');
     expect($perQuestion)->toBeGreaterThan(0);
@@ -85,8 +87,18 @@ it('paces the example interviewer to the length and the number of questions', fu
     'six minutes, three questions' => [6, 3, 'about 2 minutes'],
     'fifteen minutes, eight questions' => [15, 8, 'about 2 minutes'],
     'ten minutes, six questions' => [10, 6, 'about 1.5 minutes'],
-    'two minutes, three questions' => [2, 3, 'about 40 seconds'],
+    'two minutes, three questions' => [2, 3, 'about 30 seconds'],
 ]);
+
+it('tells the example interviewer to hold back follow-ups when a question has under a minute', function (int $minutes, bool $told) {
+    $data = spikeBrief()->toArray();
+    $data['duration_minutes'] = $minutes;
+    $data['questions'] = array_slice($data['questions'], 0, 3);
+
+    $instructions = app(GptLiveBriefRenderer::class)->render(InterviewBrief::fromArray($data));
+
+    expect(str_contains($instructions, "There is very little time for each question, so ask a follow-up only when an answer was a few words long.\nYou cannot see a clock."))->toBe($told);
+})->with(['three minutes' => [3, true], 'six minutes' => [6, false]]);
 
 it('renders the example template without escaping or stray indentation', function () {
     $brief = spikeBrief();

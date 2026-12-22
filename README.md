@@ -170,7 +170,9 @@ A model with no entry in `do-interview.providers.claude.prices` gets no cost est
 | `DO_INTERVIEW_POWERED_BY_URL` | none | Where the line links to. With none it is plain words. |
 | `DO_INTERVIEW_SESSION_MAX_SECONDS` | `1800` | No session runs longer than this, whatever the interview's minutes say. |
 | `DO_INTERVIEW_SESSION_STARTS_PER_HOUR` | `10` | How many sessions one person may start in an hour. Each opens a paid voice session. |
-| `DO_INTERVIEW_SESSION_WARN_SECONDS` | `60` | How long before the end the interviewer is told, silently, to let the candidate finish and close. `0` switches it off. |
+| `DO_INTERVIEW_SESSION_WARN_SECONDS` | `60` | How long before the end the interviewer is told, silently, to let the candidate finish and close. Earlier in a long session. `0` switches it off. |
+| `DO_INTERVIEW_SESSION_CLOSE_SECONDS` | `20` | How long before the end the interviewer is instructed to say a short closing now. `0` switches it off. |
+| `DO_INTERVIEW_SESSION_TIME_CHECKS` | `true` | Tell the interviewer, silently, when half and three quarters of the time has gone. |
 | `DO_INTERVIEW_AUDIO_DOWNLOAD` | `false` | Offers the person a recording, made in their browser and never uploaded. |
 | `DO_INTERVIEW_STOP_GRACE_SECONDS` | `15` | How long after the deadline the server ends a session the page has not ended. |
 | `DO_INTERVIEW_STOP_GIVE_UP_AFTER_SECONDS` | `600` | How long past the deadline the server keeps trying to close a session at a provider it can't reach. |
@@ -640,7 +642,7 @@ When the brief is ready, the interview's page offers "Start the interview", whic
 - **A session gate** (see "The session gate"). It is asked when the page is opened and again at Start, and what it grants is how long the session runs.
 - **`DO_INTERVIEW_SESSION_MAX_SECONDS`** (default 1800): no session runs longer than this, whatever the gate grants. The server ends a session at its time (see "The server-side stop").
 - **`DO_INTERVIEW_SESSION_STARTS_PER_HOUR`** (default 10): how many sessions one person may start in an hour, whatever the gate says. Every start opens a paid voice session.
-- **`DO_INTERVIEW_SESSION_WARN_SECONDS`** (default 60): how long before the end the interviewer is warned that time is nearly up. See "Time running out" below.
+- **`DO_INTERVIEW_SESSION_WARN_SECONDS`** (default 60), **`DO_INTERVIEW_SESSION_CLOSE_SECONDS`** (default 20) and **`DO_INTERVIEW_SESSION_TIME_CHECKS`** (default `true`): the notes that tell the interviewer how the time is going, so that it closes before the limit. See "Time running out" below.
 - **`DO_INTERVIEW_AUDIO_DOWNLOAD`** (default `false`): set it to `true` to offer the person a recording of the interview as a download. See "The audio download" below. If you switch it on, say so in your privacy page.
 - The voice provider's key (`OPENAI_API_KEY`), a queue worker and the scheduler.
 
@@ -660,12 +662,24 @@ When the brief is ready, the interview's page offers "Start the interview", whic
 - **When it ends** the page saves the last words, reports the end to `{prefix}/sessions/{id}/ended` and goes to `{prefix}/sessions/{id}/feedback`. After a lost connection it stays, says what happened and links to the feedback.
 - **A start that fails at the voice provider** gets a plain message, and the session is recorded as `failed_to_start`. `do-interview.session.start_failed` is logged with the interview's id and the provider's HTTP status, never the provider's own words, since those could quote the brief.
 
-**Time running out.** The interviewer is told at the start how many minutes the interview lasts, but nothing tells it how much time has passed. So:
+**Time running out.** The interviewer is told at the start how many minutes the interview lasts, but it has no clock: nothing tells it how much time has passed. So the page sends it notes about the time, worked out from the seconds the session was granted (`Sessions\TimeNotes`). For a six-minute session:
 
-- `DO_INTERVIEW_SESSION_WARN_SECONDS` before the end (60 by default), the page sends the interviewer one note, as silent context (`session.thinking.append` for GPT-Live, which adds context "without asking the model to say it immediately"). The note says about how much time is left, to let the candidate finish the answer they are giving, to ask no new question or follow-up, and then to close. It is sent once a session. The spike's page does the same.
-- A session no longer than the warning time gets no note. The session page has the time from the page and again from Start (`warning` in Start's answer, null for none), because what the gate grants at Start sets the length.
+| When | What the interviewer is told | How |
+| --- | --- | --- |
+| The start | How long this session really is, and that notes about the time will follow. The gate can grant less than the questions were planned for. | Silent context |
+| Half way | How much is left. If fewer than half of the questions have been asked, to drop follow-ups. | Silent context |
+| Three quarters | How much is left. To drop follow-ups and leave questions out if it must. | Silent context |
+| 60 seconds left (`DO_INTERVIEW_SESSION_WARN_SECONDS`) | The wind-down: let the candidate finish the answer they are giving, ask no new question or follow-up, then close. | Silent context |
+| 20 seconds left (`DO_INTERVIEW_SESSION_CLOSE_SECONDS`) | The order to close: say a closing of one or two sentences now, with no question, breaking in politely if the candidate is still speaking. | An instruction |
+
+- **Silent context** is `session.thinking.append` for GPT-Live, which adds context "without asking the model to say it immediately". The interviewer may take it in late, or not act on it: a three-minute practice on 22 December 2026, with one silent note at a minute left as its only word about the time, ended on a follow-up question and ran out of time with no closing.
+- **The order to close** is `session.instructions.append`, which GPT-Live's guide says "can interrupt speech in progress". It is the note that gets a closing said inside the time, because it does not wait for the candidate to stop. Set `DO_INTERVIEW_SESSION_CLOSE_SECONDS` to how long your closing takes to say, with a few seconds to spare. `0` switches it off, and then a candidate who is still talking at the limit gets no closing.
+- **The wind-down comes earlier in a long session:** a tenth of the session before the end, when that is more than `DO_INTERVIEW_SESSION_WARN_SECONDS` (90 seconds in a 15-minute interview, 3 minutes in a 30-minute one), because one answer can take more than a minute.
+- **A note that would fall within half a minute of the next one is left out**, and so is an order to close that would come before the middle of the session. A one-minute session gets only the order to close. `DO_INTERVIEW_SESSION_TIME_CHECKS=false` switches the half-way and three-quarter notes off.
+- Each note is sent once a session. The session page has them from the page and again from Start (`time_notes` in Start's answer), because what the gate grants at Start sets the length. The spike's page does the same.
 - At the limit the page asks the voice provider to close. GPT-Live lets a reply already under way finish, then confirms with `session.closed`, which ends the page, so a closing in progress is not cut off. If no confirmation comes within 10 seconds, the page cuts the connection. The server's own stop comes later still (`DO_INTERVIEW_STOP_GRACE_SECONDS`, 15 by default): keep that above 10.
-- The words of the note are the engine's (`Sessions\TimeWarning`), not the host's prompt. A host's interviewer prompt should still pace the questions to the length, so that the note is a last reminder and not the only one.
+- The words of the notes are the engine's, not the host's prompt, so every host gets them. A host's interviewer prompt should still do three things, as the example does: pace the questions to the length, with the opening and the closing taken out of it first; say that notes about the time will arrive and are to be acted on; and have a short closing, with no "do you have a question for me?", for when time is short.
+- **Plan fewer questions for a short interview.** The notes get the closing said; they do not make room for questions that do not fit. A three-minute interview is given three questions (`do-interview.brief.min_questions`), which is about 45 seconds each once the opening and closing are taken out. If your shortest interview is that short, set `min_questions` to 2.
 
 **The audio download** (off unless `DO_INTERVIEW_AUDIO_DOWNLOAD=true`). The package stores no audio, and this does not change that.
 

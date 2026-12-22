@@ -82,9 +82,13 @@ details pre { white-space: pre-wrap; font: 12px ui-monospace, Menlo, monospace; 
   'use strict';
   const MAX_SECONDS = {{ (int) $maxSeconds }};
   const PRICE_PER_MINUTE = {{ (float) $pricePerMinute }};
-  // The note that tells the interviewer, silently, that time is nearly up. Sent once a session.
-  // Null when a session this short gets none.
-  const WARNING = @json($warning?->toArray());
+  // What the interviewer is told about the time, and when: it has no clock of its own. `opening`
+  // goes with the note that starts the interview. Each of `notes` is sent once a session, when
+  // that many seconds are left, in order.
+  const TIME_NOTES = @json($timeNotes->toArray());
+  // A context note is taken into account silently. An instruction is acted on at once: the last
+  // note, the order to close, is one, so that the closing is spoken before the time runs out.
+  const NOTE_EVENTS = { context: 'session.thinking.append', instruction: 'session.instructions.append' };
   const SESSION_URL = @json(route('do-interview.spike.session'));
   const CSRF = document.querySelector('meta[name="csrf-token"]').content;
 
@@ -92,7 +96,7 @@ details pre { white-space: pre-wrap; font: 12px ui-monospace, Menlo, monospace; 
   const startBtn = $('start'), endBtn = $('end'), statusEl = $('status'), statusText = $('status-text');
   const timerEl = $('timer'), hintEl = $('hint'), transcriptEl = $('transcript'), logEl = $('log'), downloadBtn = $('download');
 
-  let pc = null, dc = null, mic = null, startedAt = 0, tick = null, hardStop = null, usageSeconds = 0, kickoffTimer = null, warned = false;
+  let pc = null, dc = null, mic = null, startedAt = 0, tick = null, hardStop = null, usageSeconds = 0, kickoffTimer = null, notesSent = 0;
   // Where to tell the server this session ended, and why it did (finished, time_limit or connection_lost).
   let endedUrl = null, endReason = null, feedbackUrl = null;
   // The server keeps the transcript: the provider has none to fetch afterwards. Turns are posted
@@ -227,7 +231,7 @@ details pre { white-space: pre-wrap; font: 12px ui-monospace, Menlo, monospace; 
         startedAt = performance.now();
         tick = setInterval(updateTimer, 500);
         // Silent context asking the interviewer to open. If it does not speak, the user can say hello.
-        send({ type: 'session.thinking.append', delegation_id: null, content: 'The candidate has joined and is listening. Begin the interview now with your greeting and the disclosure.' });
+        send({ type: 'session.thinking.append', delegation_id: null, content: 'The candidate has joined and is listening. Begin the interview now with your greeting and the disclosure. ' + TIME_NOTES.opening });
         kickoffTimer = setTimeout(() => { if (!turns.length) hintEl.textContent = "If the interviewer hasn't spoken, say hello to begin."; }, 6000);
         break;
       case 'session.input_transcript.delta': addDelta('user', e); break;
@@ -255,11 +259,11 @@ details pre { white-space: pre-wrap; font: 12px ui-monospace, Menlo, monospace; 
     const elapsed = (performance.now() - startedAt) / 1000;
     const billed = Math.max(usageSeconds, elapsed);
     timerEl.textContent = `${fmt(elapsed)} of ${fmt(MAX_SECONDS)} · $${(billed / 60 * PRICE_PER_MINUTE).toFixed(2)}`;
-    if (WARNING && !warned && elapsed < MAX_SECONDS && MAX_SECONDS - elapsed <= WARNING.seconds_before_end) {
-      warned = true;
-      // Context the interviewer takes into account, not words it is asked to say.
-      send({ type: 'session.thinking.append', delegation_id: null, content: WARNING.message });
-    }
+    // Each note is sent once. If the clock has passed more than one, only the latest is sent.
+    const left = MAX_SECONDS - elapsed;
+    let due = null;
+    while (notesSent < TIME_NOTES.notes.length && left <= TIME_NOTES.notes[notesSent].seconds_before_end) due = TIME_NOTES.notes[notesSent++];
+    if (due && left > 0) send({ type: NOTE_EVENTS[due.kind] || NOTE_EVENTS.context, delegation_id: null, content: due.message });
     if (elapsed >= MAX_SECONDS && !hardStop) {
       hintEl.textContent = 'Time is up. The interviewer is finishing.';
       endReason = 'time_limit';
@@ -282,7 +286,7 @@ details pre { white-space: pre-wrap; font: 12px ui-monospace, Menlo, monospace; 
   async function start() {
     startBtn.disabled = true;
     endedUrl = endReason = turnsUrl = null;
-    warned = false;
+    notesSent = 0;
     firstTurn = turns.length;
     hintEl.textContent = '';
     setStatus('Asking for your microphone…');
