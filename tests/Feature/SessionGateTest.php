@@ -356,6 +356,21 @@ describe('the gate at the start of a session', function () {
         $response->assertJsonPath('seconds_allowed', 240)->assertJsonPath('max_seconds', 240);
     });
 
+    it('sends the time warning for the length it grants, and none when the grant is no longer than the lead time', function () {
+        config()->set('do-interview.session.warn_seconds_before_end', 240);
+        $interview = gatedInterview();
+        $this->actingAs(gateUser());
+
+        // The page offered six minutes, so it had a warning at four minutes left.
+        expect($this->get("/interviews/{$interview->id}/session")->getContent())->toContain('"seconds_before_end":240');
+
+        $this->hostGate->answer = GateResult::allow(240);
+        $this->postJson("/interviews/{$interview->id}/session", ['sdp' => GATE_OFFER])->assertCreated()->assertJsonPath('warning', null);
+
+        $this->hostGate->answer = GateResult::allow(300);
+        $this->postJson("/interviews/{$interview->id}/session", ['sdp' => GATE_OFFER])->assertCreated()->assertJsonPath('warning.seconds_before_end', 240);
+    });
+
     it('never runs longer than the interview was planned for, the host\'s ceiling, or shorter than a minute', function (int $granted, int $minutes, int $ceiling, int $seconds) {
         config()->set('do-interview.session.max_seconds', $ceiling);
         $interview = gatedInterview(['minutes' => $minutes]);

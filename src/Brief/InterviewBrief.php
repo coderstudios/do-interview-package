@@ -13,12 +13,16 @@ final readonly class InterviewBrief
     /** The version of the JSON shape, kept beside a stored brief. */
     public const VERSION = 1;
 
+    /** The language an interview is held in when its scenario names none. */
+    public const DEFAULT_LANGUAGE = 'British English';
+
     /**
      * @param  array{name: string, style: string}  $persona
      * @param  list<array{id: string, text: string, probes: list<string>, rubric_tags: list<string>}>  $questions
      * @param  list<array{tag: string, levels: array<string, string>}>  $rubric
      * @param  list<string>  $boundaries
      * @param  list<array{title: string, url: string}>  $sources
+     * @param  string  $language  The language the whole interview is held in, from the scenario
      */
     public function __construct(
         public string $scenario,
@@ -31,6 +35,7 @@ final readonly class InterviewBrief
         public array $rubric = [],
         public array $boundaries = [],
         public array $sources = [],
+        public string $language = self::DEFAULT_LANGUAGE,
     ) {
         if ($this->durationMinutes < 1) {
             throw new InvalidArgumentException('An interview brief needs a duration of at least one minute.');
@@ -40,6 +45,9 @@ final readonly class InterviewBrief
         }
         if (trim($this->disclosure) === '') {
             throw new InvalidArgumentException('An interview brief needs an AI disclosure (build.md design principle 5).');
+        }
+        if (trim($this->language) === '' || preg_match('/[\r\n]/', $this->language) === 1 || mb_strlen($this->language) > 60) {
+            throw new InvalidArgumentException('An interview brief\'s language must be a short name on one line, such as "British English".');
         }
     }
 
@@ -92,6 +100,8 @@ final readonly class InterviewBrief
             rubric: $rubric,
             boundaries: array_values(array_map('strval', (array) ($data['boundaries'] ?? []))),
             sources: array_values((array) ($data['sources'] ?? [])),
+            // Optional: a brief stored before languages were named is in the default.
+            language: is_string($data['language'] ?? null) && trim($data['language']) !== '' ? trim($data['language']) : self::DEFAULT_LANGUAGE,
         );
     }
 
@@ -113,6 +123,7 @@ final readonly class InterviewBrief
             'rubric' => $this->rubric,
             'boundaries' => $this->boundaries,
             'sources' => $this->sources,
+            'language' => $this->language,
         ];
     }
 

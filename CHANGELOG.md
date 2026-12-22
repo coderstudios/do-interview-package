@@ -4,7 +4,25 @@ What changed in each version of the package, and what a host must do to upgrade.
 
 While the version starts with `0.`, a new `0.x` may change what a host must do. Each entry below says how. Pin to a tag, such as `^0.2`.
 
-## 0.2.0 (not yet tagged)
+## Unreleased
+
+Fixes from the voice trials of 15 and 16 December. Nothing for a host to set: one new environment value, `DO_INTERVIEW_SESSION_WARN_SECONDS`, has a default. A host that published the session or spike view, or the config, should compare it with the package's. A host with its own tuned interviewer prompt should make the changes in "Changed" to it.
+
+### Added
+
+- **A warning to the interviewer before time runs out** (`DO_INTERVIEW_SESSION_WARN_SECONDS`, default 60). The page tells the interviewer once, silently, to let the candidate finish, ask nothing new and close. At the limit the page now waits up to 10 seconds for the voice provider to confirm the close, so the closing words are not cut off. The spike does the same. A host that published the session or spike view must publish it again to get it. See the README, "The interview".
+- **Rules that keep the interview on track**, appended after the host's interviewer prompt and the safeguarding rules, so no template can drop them: hold the interview in the scenario's language and decline a switch; answer something unrelated once, briefly, and after two in a row answer no more; never claim experiences or feelings; never offer an example answer. See the README, "Scenarios and prompts belong to the host".
+- **A scenario may name its `language`** (default `"British English"`). The interview is held in it and the questions are written in it; the feedback stays in British English. `InterviewBrief` has a new `language` property, last in its constructor, and `toArray()` includes it. A brief stored without one reads as British English.
+- **Two more rules in the interviewer's appended instructions:** a nervous or flustered candidate is met with calm ("Take your time", an offer to repeat the question or come back to it), never laughter or praise; and a question about the organisation, the job or the course is answered only from the instructions, never with made-up details.
+- **The feedback reads a joined-up transcript.** Interviewer turns that are only "mm-hmm", "yeah", "okay" and the like (`do-interview.debrief.acknowledgements`) are left out, the person's answer on either side of one is joined back into a single turn, broken sound tags and stranded full stops are repaired, and the person's sounds ("[laugh]", "[cry]") are shown to the model, which is told never to quote or score them, while the quote check and the counts read only the words. This is a copy made for the feedback; the stored transcript is unchanged. Nothing for a host to do. See the README, "Feedback".
+
+### Changed
+
+- The example interviewer prompt (`prompts/gpt-live/interviewer.blade.php`) has GPT-Live's "Backchannel policy", "Interruption policy" and "Delegation policy" sections. The interviewer stays quiet while the person speaks, acknowledges only with neutral words, never praises an answer or laughs at a slip, asks at most one follow-up, and paces itself to the length: about the minutes divided by the questions for each. A host with its own tuned prompt should make the same changes to it: GPT-Live has no session setting for any of this.
+- The example interviewer prompt also tells the interviewer to wait until the candidate has finished before replying, and not to answer a thank-you still being said.
+- The scenario boundary "stay in role" now renders as "Stay in role as the interviewer." alone: what to do with unrelated requests is in the always-appended rules.
+
+## 0.2.0 (15 December 2026)
 
 The whole pipeline for one person: intake, the questions, the spoken interview, the transcript, feedback, and deletion on a date. 0.1 was a five-minute voice test from a fixed scenario with nothing stored.
 

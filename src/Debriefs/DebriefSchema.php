@@ -78,6 +78,7 @@ final class DebriefSchema
             'If the candidate seemed distressed or upset, set distress to true, write a gentle distress_message that says it is fine to stop and suggests talking to someone they trust, such as a teacher, a parent or a friend, and score nothing.',
             'Cover only the questions the interviewer actually asked. Score each one only on its own rubric tags, from 1 to 5, using the rubric\'s levels.',
             'A quote is the candidate\'s exact words: continuous, copied from their own turns in the transcript, with nothing added, removed or tidied. If there is nothing worth quoting, leave the quote empty. Do not quote the candidate anywhere else.',
+            'In the candidate\'s turns, a word in square brackets, such as [laugh], [sigh] or [cry], is a sound the transcriber heard, not something the candidate said. Never put one in a quote, and never score or remark on a sound. A sound can be a sign that the candidate was upset, so weigh it with what they said for the distress rule; a laugh or a breath on its own is not distress.',
             'The stronger answer uses only facts the candidate said in the interview. Where a fact is missing, leave a marked gap in square brackets, such as "[say what the result was]". Never invent experience, results, names or numbers.',
             "The system counted the candidate's delivery: {$delivery->describe()}. Do not count again. You may comment on these numbers in delivery_comment.",
         ];

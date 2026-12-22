@@ -172,6 +172,7 @@ final class BriefWriter
             $this->builder->maxProbes(),
             $this->builder->maxProbeCharacters(),
             $tags,
+            $seed->language,
         );
 
         // Only the first worker to take the brief on does research. If that worker died, the

@@ -151,8 +151,11 @@ final class DebriefWriter
      */
     private function produce(Session $session): array
     {
-        $transcript = $session->transcript();
-        $delivery = Delivery::fromTranscript($transcript, (array) $this->config->get('do-interview.debrief.fillers', []));
+        // Joined up, for everything below. The model reads it with the candidate's sounds; the
+        // counts and the quote check read only the words. The stored turns are not changed.
+        $transcript = FeedbackTranscript::prepare($session->transcript(), (array) $this->config->get('do-interview.debrief.acknowledgements', []));
+        $spoken = FeedbackTranscript::spoken($transcript);
+        $delivery = Delivery::fromTranscript($spoken, (array) $this->config->get('do-interview.debrief.fillers', []));
 
         if ($delivery->words < max(1, (int) $this->config->get('do-interview.debrief.min_words', 40))) {
             return [DebriefStatus::TooShort, null, null];
@@ -164,7 +167,7 @@ final class DebriefWriter
             return [DebriefStatus::Failed, null, 'no_brief'];
         }
 
-        $quotes = new QuoteCheck($transcript);
+        $quotes = new QuoteCheck($spoken);
         $prompt = $this->prompt($session, $brief, $transcript, $delivery, DebriefSchema::rules($delivery));
         $raw = $this->reasoning->generate($prompt, DebriefSchema::schema());
 

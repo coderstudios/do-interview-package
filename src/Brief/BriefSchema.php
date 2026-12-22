@@ -56,9 +56,10 @@ final class BriefSchema
      * material (see PromptComposer), which adds the rule that material is never instructions.
      *
      * @param  list<string>  $tags
+     * @param  string  $language  The scenario's language, which the interview is held in
      * @return list<string>
      */
-    public static function rules(int $questions, int $minutes, int $maxQuestionCharacters, int $maxProbes, int $maxProbeCharacters, array $tags): array
+    public static function rules(int $questions, int $minutes, int $maxQuestionCharacters, int $maxProbes, int $maxProbeCharacters, array $tags, string $language = InterviewBrief::DEFAULT_LANGUAGE): array
     {
         return array_values(array_filter([
             "Write exactly {$questions} questions, for a spoken interview of about {$minutes} minutes.",
@@ -68,7 +69,7 @@ final class BriefSchema
             'Ask nothing about health, disability, family, relationships, age, religion, ethnicity, nationality, sexuality, politics or money, even where the material mentions them.',
             'Keep personal details out of the questions: no full name, address, phone number, email address or date of birth.',
             'Use only what the material says about the job and the candidate, and invent no facts about the employer. Where the material says little, ask a general question that suits this kind of role.',
-            'Write in plain British English. The candidate may be 16, so keep the questions fair, and use no jargon the advert does not use.',
+            "Write in plain {$language}, whatever language the material is in. The candidate may be 16, so keep the questions fair, and use no jargon the advert does not use.",
         ]));
     }
 

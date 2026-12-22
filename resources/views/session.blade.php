@@ -103,6 +103,13 @@ button:disabled { opacity: .45; cursor: default; }
   // The channel the voice service sends its events on. The server names it.
   const DATA_CHANNEL = @json($dataChannel);
   let secondsAllowed = {{ (int) $seconds }};
+  // The note that tells the interviewer, silently, that time is nearly up: when to send it and what
+  // it says. Sent once. Null when this session gets none. Start may change it, with the length.
+  let warning = @json($warning?->toArray());
+  // At the time limit the page asks the voice service to close, which lets a reply under way
+  // finish, and waits this long for it to confirm. Kept under the server's stop grace (15 seconds
+  // by default), so the page's own close still arrives first.
+  const CLOSE_WAIT_MS = 10000;
 
   const $ = (id) => document.getElementById(id);
   const main = $('session'), startBtn = $('start'), endBtn = $('end'), problemEl = $('problem');
@@ -120,7 +127,7 @@ button:disabled { opacity: .45; cursor: default; }
   let pc = null, dc = null, mic = null, wakeLock = null;
   let startedAt = 0, tick = null, hardStop = null, kickoffTimer = null, postTimer = null;
   // Where to tell the server this session ended, and why it did. One session to a page load.
-  let endedUrl = null, turnsUrl = null, feedbackUrl = null, endReason = null, over = false, wentAway = false;
+  let endedUrl = null, turnsUrl = null, feedbackUrl = null, endReason = null, over = false, wentAway = false, warned = false;
   // The server keeps the transcript: the voice service has none to fetch afterwards. Turns are
   // posted every few seconds, numbered from 0.
   const TURN_SPLIT_CHARS = 3000, TURNS_PER_POST = 50, POST_EVERY_MS = 5000;
@@ -357,11 +364,17 @@ button:disabled { opacity: .45; cursor: default; }
     const left = Math.max(0, secondsAllowed - (performance.now() - startedAt) / 1000);
     timerEl.textContent = fmt(Math.ceil(left));
     timerEl.classList.toggle('low', left <= 60);
+    if (warning && !warned && left > 0 && left <= warning.seconds_before_end) {
+      warned = true;
+      // Context the interviewer takes into account, not words it is asked to say.
+      send({ type: 'session.thinking.append', delegation_id: null, content: warning.message });
+    }
     if (left <= 0 && !hardStop) {
-      hintEl.textContent = 'Time is up. Ending the interview.';
+      hintEl.textContent = 'Time is up. The interviewer is finishing.';
       endReason = 'time_limit';
       send({ type: 'session.close' });
-      hardStop = setTimeout(() => finish('time_limit'), 2000);
+      // The service's session.closed ends the page as soon as the closing words are spoken.
+      hardStop = setTimeout(() => finish('time_limit'), CLOSE_WAIT_MS);
     }
   }
 
@@ -462,6 +475,7 @@ button:disabled { opacity: .45; cursor: default; }
       turnsUrl = body.turns_url || null;
       feedbackUrl = body.feedback_url || null;
       if (Number.isFinite(body.seconds_allowed) && body.seconds_allowed > 0) secondsAllowed = body.seconds_allowed;
+      if (body.warning !== undefined) warning = body.warning;
       // The person left while the session was being set up: end it now, not when they come back.
       if (wentAway || document.visibilityState === 'hidden') { endReason = 'connection_lost'; return finish('background'); }
       postTimer = setInterval(postTurns, POST_EVERY_MS);

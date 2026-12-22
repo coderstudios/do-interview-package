@@ -82,6 +82,9 @@ details pre { white-space: pre-wrap; font: 12px ui-monospace, Menlo, monospace; 
   'use strict';
   const MAX_SECONDS = {{ (int) $maxSeconds }};
   const PRICE_PER_MINUTE = {{ (float) $pricePerMinute }};
+  // The note that tells the interviewer, silently, that time is nearly up. Sent once a session.
+  // Null when a session this short gets none.
+  const WARNING = @json($warning?->toArray());
   const SESSION_URL = @json(route('do-interview.spike.session'));
   const CSRF = document.querySelector('meta[name="csrf-token"]').content;
 
@@ -89,7 +92,7 @@ details pre { white-space: pre-wrap; font: 12px ui-monospace, Menlo, monospace; 
   const startBtn = $('start'), endBtn = $('end'), statusEl = $('status'), statusText = $('status-text');
   const timerEl = $('timer'), hintEl = $('hint'), transcriptEl = $('transcript'), logEl = $('log'), downloadBtn = $('download');
 
-  let pc = null, dc = null, mic = null, startedAt = 0, tick = null, hardStop = null, usageSeconds = 0, kickoffTimer = null;
+  let pc = null, dc = null, mic = null, startedAt = 0, tick = null, hardStop = null, usageSeconds = 0, kickoffTimer = null, warned = false;
   // Where to tell the server this session ended, and why it did (finished, time_limit or connection_lost).
   let endedUrl = null, endReason = null, feedbackUrl = null;
   // The server keeps the transcript: the provider has none to fetch afterwards. Turns are posted
@@ -252,9 +255,15 @@ details pre { white-space: pre-wrap; font: 12px ui-monospace, Menlo, monospace; 
     const elapsed = (performance.now() - startedAt) / 1000;
     const billed = Math.max(usageSeconds, elapsed);
     timerEl.textContent = `${fmt(elapsed)} of ${fmt(MAX_SECONDS)} · $${(billed / 60 * PRICE_PER_MINUTE).toFixed(2)}`;
+    if (WARNING && !warned && elapsed < MAX_SECONDS && MAX_SECONDS - elapsed <= WARNING.seconds_before_end) {
+      warned = true;
+      // Context the interviewer takes into account, not words it is asked to say.
+      send({ type: 'session.thinking.append', delegation_id: null, content: WARNING.message });
+    }
     if (elapsed >= MAX_SECONDS && !hardStop) {
-      hintEl.textContent = 'Time is up. Ending the session.';
+      hintEl.textContent = 'Time is up. The interviewer is finishing.';
       endReason = 'time_limit';
+      // The provider lets a reply under way finish, then confirms with session.closed.
       send({ type: 'session.close' });
       // If the provider doesn't confirm, cut the connection anyway so billing can't run on.
       hardStop = setTimeout(() => teardown('Time limit reached'), 10000);
@@ -273,6 +282,7 @@ details pre { white-space: pre-wrap; font: 12px ui-monospace, Menlo, monospace; 
   async function start() {
     startBtn.disabled = true;
     endedUrl = endReason = turnsUrl = null;
+    warned = false;
     firstTurn = turns.length;
     hintEl.textContent = '';
     setStatus('Asking for your microphone…');

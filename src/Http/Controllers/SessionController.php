@@ -14,6 +14,7 @@ use CoderStudios\DoInterview\Sessions\SessionAllowance;
 use CoderStudios\DoInterview\Sessions\SessionOwner;
 use CoderStudios\DoInterview\Sessions\SessionRefused;
 use CoderStudios\DoInterview\Sessions\SessionStarter;
+use CoderStudios\DoInterview\Sessions\TimeWarning;
 use CoderStudios\DoInterview\Voice\VoiceProviderException;
 use Illuminate\Contracts\View\Factory as ViewFactory;
 use Illuminate\Http\JsonResponse;
@@ -58,7 +59,9 @@ final class SessionController
             'interviewer' => $brief->interviewBrief()->persona['name'],
             'questionCount' => count($brief->interviewBrief()->questions),
             'refusal' => $grant?->allowed === true ? null : ($grant->reason ?? DenyAllGate::REASON),
-            'seconds' => $this->allowance->forInterview($record, $grant?->allowed === true ? $grant : null),
+            'seconds' => $seconds = $this->allowance->forInterview($record, $grant?->allowed === true ? $grant : null),
+            // Start sends the warning again, for the length the gate grants then.
+            'warning' => TimeWarning::forSession($seconds),
             'startUrl' => route($this->routeName($request, 'interviews.session.start'), ['interview' => $record->id]),
             'interviewUrl' => route($this->routeName($request, 'interviews.show'), ['interview' => $record->id]),
             // The page must open the provider's events channel before it makes its offer.
@@ -136,6 +139,8 @@ final class SessionController
             ...$client->toBrowser(),
             'id' => $session->id,
             'seconds_allowed' => $seconds,
+            // When to tell the interviewer that time is nearly up, for this session's length. Null: never.
+            'warning' => TimeWarning::forSession($seconds)?->toArray(),
             'ended_url' => route($this->routeName($request, 'sessions.ended'), ['session' => $session->id]),
             'turns_url' => route($this->routeName($request, 'sessions.turns'), ['session' => $session->id]),
             // Where the feedback will be, once the session has ended.

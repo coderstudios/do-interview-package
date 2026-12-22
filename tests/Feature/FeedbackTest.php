@@ -16,6 +16,7 @@ use CoderStudios\DoInterview\Reasoning\ReasoningRefused;
 use CoderStudios\DoInterview\Reasoning\SchemaCheck;
 use CoderStudios\DoInterview\Sessions\EndReason;
 use CoderStudios\DoInterview\Sessions\SessionOwner;
+use CoderStudios\DoInterview\Tests\Fixtures\TrialTranscript;
 use CoderStudios\DoInterview\Tests\TestCase;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Auth\User;
@@ -296,6 +297,8 @@ describe('writing the report', function () {
             ->toContain('score nothing')
             ->toContain('[say what the result was]')
             ->toContain('Never invent experience')
+            // Sounds in brackets are not words: never quoted or scored, weighed only for distress.
+            ->toContain('a word in square brackets, such as [laugh], [sigh] or [cry], is a sound the transcriber heard, not something the candidate said. Never put one in a quote')
             ->not->toContain('canal')->not->toContain('Northfield');
         expect(json_encode($prompt->data))->not->toContain('canal')->not->toContain('Northfield');
 
@@ -308,6 +311,7 @@ describe('writing the report', function () {
         $this->fake->respondWith(modelReport(['answers' => []]));
         $turns = [];
         for ($i = 0; $i < 30; $i++) {
+            $turns[] = ['interviewer', "Question {$i}?", null, null];
             $turns[] = ['user', "Answer {$i}: ".str_repeat('word ', 20), null, null];
         }
 
@@ -316,6 +320,49 @@ describe('writing the report', function () {
         $sent = $this->fake->calls[0]['prompt']->material['transcript'];
         expect(mb_strlen($sent))->toBeLessThan(1100)
             ->and($sent)->toEndWith('[The transcript was cut here because of its length.]');
+    });
+});
+
+describe('a transcript with the trial\'s splits and sounds', function () {
+    it('reads the answers joined up and without sound tags, and leaves the stored turns as recorded', function () {
+        $this->fake->respondWith(modelReport(['answers' => [[
+            'question_id' => 'q1',
+            // Runs across two splits, one of them inside "hands-on".
+            'quote' => 'I want more hands on experience, er, than I get at school',
+            'scores' => [['tag' => 'motivation', 'score' => 4]],
+            'landed' => 'A real reason.',
+            'vague' => '',
+        ]]]));
+        $session = endedSession(TrialTranscript::turns());
+
+        $debrief = writeDebrief($session);
+
+        expect($this->fake->calls)->toHaveCount(1)
+            ->and($this->fake->calls[0]['prompt']->material['transcript'])->toBe(implode("\n", array_map(
+                fn (array $turn) => ($turn[0] === 'user' ? 'Candidate: ' : 'Interviewer: ').$turn[1],
+                TrialTranscript::prepared(),
+            )))
+            ->and($debrief->report['answers'][0]['quoted'])->toBeTrue()
+            ->and($debrief->report['answers'][0]['quote'])->toBe('I want more hands on experience, er, than I get at school')
+            ->and($debrief->report['delivery']['fillers'])->toBe(['um' => 2, 'er' => 1]);
+        // The model is shown the candidate's sounds, tidied; the quote was checked against the words.
+        expect($this->fake->calls[0]['prompt']->material['transcript'])->toContain('Candidate: [inhale] Yes, I\'m ready.');
+
+        // The stored transcript is what was recorded, sounds and splits and all.
+        expect(TranscriptTurn::query()->where('session_id', $session->id)->orderBy('seq')->pluck('text')->all())
+            ->toBe(array_column(TrialTranscript::turns(), 1));
+    });
+
+    it('does not count sound tags towards the words needed for feedback', function () {
+        config()->set('do-interview.debrief.min_words', 5);
+
+        $debrief = writeDebrief(endedSession([
+            ['interviewer', 'Tell me about yourself.', 0, 2000],
+            ['user', '[inhale] I like [click] engines. [clear throat] [sigh]', 2000, 6000],
+        ]));
+
+        expect($debrief->status)->toBe(DebriefStatus::TooShort)
+            ->and($this->fake->calls)->toBe([]);
     });
 });
 

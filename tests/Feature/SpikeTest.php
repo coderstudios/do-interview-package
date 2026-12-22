@@ -49,6 +49,26 @@ it('shows the spike page with the brief and data channel', function () {
         ->assertSee('csrf-token', false);
 });
 
+it('tells the interviewer once, silently, when the time set in config is left', function () {
+    config()->set('do-interview.session.warn_seconds_before_end', 90);
+
+    $page = $this->actingAs(signedIn())->get('/interview-spike')->assertOk()->getContent();
+
+    expect($page)
+        ->toContain('const WARNING = {"seconds_before_end":90,"message":"About 90 seconds of the interview is left.')
+        ->toContain('if (WARNING && !warned && elapsed < MAX_SECONDS && MAX_SECONDS - elapsed <= WARNING.seconds_before_end) {')
+        ->toContain("send({ type: 'session.thinking.append', delegation_id: null, content: WARNING.message });")
+        // Once a session: a new start may warn again.
+        ->toContain("warned = false;\n    firstTurn = turns.length;");
+});
+
+it('sends no warning in a spike session no longer than the lead time', function (int $lead) {
+    config()->set('do-interview.session.warn_seconds_before_end', $lead);
+
+    expect($this->actingAs(signedIn())->get('/interview-spike')->getContent())
+        ->toContain('const WARNING = null;');
+})->with(['as long as the session' => [300], 'longer' => [400], 'off' => [0]]);
+
 it('starts a session and returns only what the browser needs', function () {
     $this->actingAs(signedIn())
         ->postJson('/interview-spike/session', ['sdp' => SPIKE_OFFER])

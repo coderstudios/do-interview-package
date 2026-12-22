@@ -4,6 +4,7 @@
   "role": "Level 3 Engineering Technician apprenticeship",
   "persona": { "name": "Sam", "style": "friendly but probing" },
   "disclosure": "I'm an AI interviewer. This is a practice session, and nothing you say here is shared with an employer.",
+  "language": "British English",
   "duration_minutes": 5,
   "questions": [
     { "id": "q1", "text": "Tell me a bit about yourself and why this apprenticeship appeals to you.", "probes": ["What first got you interested in engineering?", "Why an apprenticeship rather than college or university?"], "rubric_tags": ["motivation"] },

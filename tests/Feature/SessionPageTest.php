@@ -14,6 +14,7 @@ use CoderStudios\DoInterview\Models\TranscriptTurn;
 use CoderStudios\DoInterview\Reasoning\ReasoningManager;
 use CoderStudios\DoInterview\Sessions\EndReason;
 use CoderStudios\DoInterview\Sessions\SessionAllowance;
+use CoderStudios\DoInterview\Sessions\TimeWarning;
 use CoderStudios\DoInterview\Voice\Drivers\FakeVoiceDriver;
 use CoderStudios\DoInterview\Voice\Drivers\OpenAiLiveDriver;
 use CoderStudios\DoInterview\Voice\VoiceManager;
@@ -116,6 +117,63 @@ describe('the session page', function () {
             ->not->toContain('event log')->not->toContain('$0')->not->toContain('price')->not->toContain('download')
             ->not->toContain('canal')->not->toContain('question 1')
             ->not->toContain('openai')->not->toContain('oai-')->not->toContain('gpt')->not->toContain('claude')->not->toContain('anthropic');
+    });
+
+    it('tells the interviewer once, silently, when the time set in config is left', function (int $lead, string $left) {
+        config()->set('do-interview.session.warn_seconds_before_end', $lead);
+
+        $page = $this->actingAs(sessionUser())->get('/interviews/'.readyInterview()->id.'/session')->getContent();
+
+        $message = "About {$left} of the interview is left. Let the candidate finish the answer they are giving now, without interrupting them. "
+            .'Do not ask another main question or a follow-up. When they have finished, go straight to your closing and end the interview.';
+        expect($page)
+            ->toContain('let warning = '.json_encode(['seconds_before_end' => $lead, 'message' => $message], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT).';')
+            // Once, as context the interviewer is not asked to say.
+            ->toContain('if (warning && !warned && left > 0 && left <= warning.seconds_before_end) {')
+            ->toContain('warned = true;')
+            ->toContain("send({ type: 'session.thinking.append', delegation_id: null, content: warning.message });")
+            // Start sends the warning for the length the gate grants then.
+            ->toContain('if (body.warning !== undefined) warning = body.warning;');
+    })->with([
+        'the default' => [60, 'one minute'],
+        'whole minutes' => [120, '2 minutes'],
+        'seconds' => [90, '90 seconds'],
+    ]);
+
+    it('sends no warning in a session no longer than the lead time, or when it is switched off', function (int $lead) {
+        config()->set('do-interview.session.warn_seconds_before_end', $lead);
+        $interview = readyInterview(); // six minutes
+        $this->actingAs(sessionUser());
+
+        expect($this->get("/interviews/{$interview->id}/session")->getContent())
+            ->toContain('let warning = null;')
+            ->not->toContain('seconds_before_end":');
+        $this->postJson("/interviews/{$interview->id}/session", ['sdp' => SESSION_OFFER])->assertCreated()->assertJsonPath('warning', null);
+    })->with(['as long as the session' => [360], 'longer' => [600], 'off' => [0]]);
+
+    it('lets the interviewer finish its closing at the time limit, within ten seconds', function () {
+        $page = $this->actingAs(sessionUser())->get('/interviews/'.readyInterview()->id.'/session')->getContent();
+
+        // The service lets a reply under way finish and then confirms the close, which ends the
+        // page. Only if no confirmation comes is the connection cut, ten seconds on.
+        expect($page)
+            ->toContain('const CLOSE_WAIT_MS = 10000;')
+            ->toContain("hardStop = setTimeout(() => finish('time_limit'), CLOSE_WAIT_MS);")
+            ->toContain("case 'session.closed':");
+        expect(10)->toBeLessThan(config('do-interview.stop.grace_seconds'));
+    });
+
+    it('reads the warning time from the environment, a minute unless it is set', function () {
+        $config = fn () => (require __DIR__.'/../../config/do-interview.php')['session']['warn_seconds_before_end'];
+
+        expect($config())->toBe(60);
+
+        putenv('DO_INTERVIEW_SESSION_WARN_SECONDS=45');
+        try {
+            expect($config())->toBe(45);
+        } finally {
+            putenv('DO_INTERVIEW_SESSION_WARN_SECONDS');
+        }
     });
 
     it('handles the phone cases in the page: a refused or missing microphone, a wake lock, and a page that goes into the background', function () {
@@ -283,6 +341,7 @@ describe('starting', function () {
             'config' => ['data_channel' => 'events'],
             'id' => $session->id,
             'seconds_allowed' => 360,
+            'warning' => TimeWarning::forSession(360)?->toArray(),
             'ended_url' => route('do-interview.sessions.ended', ['session' => $session->id]),
             'turns_url' => route('do-interview.sessions.turns', ['session' => $session->id]),
             'feedback_url' => route('do-interview.feedback', ['session' => $session->id]),

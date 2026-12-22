@@ -153,6 +153,7 @@ final class BriefBuilder
             rubric: $seed->rubric,
             boundaries: $seed->boundaries,
             sources: [],
+            language: $seed->language,
         );
     }
 }

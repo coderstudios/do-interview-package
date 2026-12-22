@@ -210,6 +210,10 @@ return [
     'session' => [
         'max_seconds' => (int) env('DO_INTERVIEW_SESSION_MAX_SECONDS', 1800),
         'starts_per_hour' => (int) env('DO_INTERVIEW_SESSION_STARTS_PER_HOUR', 10),
+        // This many seconds before the end, the page tells the interviewer, silently, to let the
+        // candidate finish, ask nothing new and close. Once per session, the spike's included. A
+        // session no longer than this gets no warning. 0 switches it off.
+        'warn_seconds_before_end' => (int) env('DO_INTERVIEW_SESSION_WARN_SECONDS', 60),
     ],
 
     /*
@@ -338,6 +342,11 @@ return [
         // Counted in code as filler words, as whole words or phrases. Words with an ordinary meaning
         // ("like", "so", "kind of") are left out, because counting them marks down normal speech.
         'fillers' => ['um', 'umm', 'uh', 'er', 'erm', 'ah', 'hmm', 'you know', 'i mean'],
+        // An interviewer turn made only of these, and of listening sounds such as "mm-hmm" (found
+        // however they are spelt or cut off), is left out of what the feedback reads, and the
+        // person's speech on either side of it is joined back into one turn. The stored
+        // transcript is not changed.
+        'acknowledgements' => ['yeah', 'yes', 'yep', 'okay', 'ok', 'right', 'alright', 'all right', 'sure', 'i see', 'got it', 'uh-huh', 'thank you', 'thanks', "you're welcome", 'welcome', 'no problem'],
         // The page's last words can arrive just after a session ends, so the job waits this long.
         'wait_seconds' => 10,
         // How many times a debrief is tried before it is marked as failed.
